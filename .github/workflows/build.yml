@@ -31,7 +31,7 @@ jobs:
     container: devkitpro/devkitarm:latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
@@ -83,7 +83,7 @@ jobs:
           cat boot.firm.sha256
 
       - name: Upload boot.firm artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: Polari3DS-nightly
           path: |
