@@ -34,14 +34,18 @@
 #include "luma_shared_config.h"
 #include "menus/n3ds.h"
 #include "utils.h"
-#include "volume.h"
 
 extern Menu sysconfigMenu;
 extern bool isConnectionForced;
 
 void SysConfigMenu_UpdateStatus(bool control);
+void SysConfigMenu_RestoreSettings(void);
+Result SysConfigMenu_ApplyAudioRouting(void);
 
-void SysConfigMenu_ToggleLEDs(void);
+void SysConfigMenu_SetLedMasterBrightnessOverride(void);
+void SysConfigMenu_SetAudioRoutingAuto(void);
+void SysConfigMenu_SetAudioRoutingHeadphones(void);
+void SysConfigMenu_SetAudioRoutingSpeakers(void);
 void SysConfigMenu_ToggleWireless(void);
 void SysConfigMenu_TogglePowerButton(void);
 void SysConfigMenu_ControlWifi(void);
@@ -50,5 +54,4 @@ void SysConfigMenu_ToggleCardIfPower(void);
 void SysConfigMenu_ToggleRehidFolder(void);
 void SysConfigMenu_UpdateRehidFolderStatus(void);
 void SysConfigMenu_Tip(void);
-void SysConfigMenu_LoadConfig(void);
-void SysConfigMenu_ChangeScreenBrightness(void);
+void SysConfigMenu_AdjustVolume(void);

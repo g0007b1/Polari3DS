@@ -179,7 +179,7 @@ static void luminance_load_pwm_data(void)
 
     /*
      * Bottom presets live only on SD (/luma/polari_bot_lum.bin). On the first
-     * readCalibration() the filesystem may not be ready yet — open fails, we
+     * readCalibration() the filesystem may not be ready yet - open fails, we
      * fall back to copying the top row onto the bottom, tables match, and the
      * one-shot cache never reloads: the real file is ignored until reboot.
      * Retry a few times with delay before running that fallback.
@@ -192,6 +192,17 @@ static void luminance_load_pwm_data(void)
     }
 
     polari_bot_lum_fallback_if_needed();
+
+    /* Older saves may contain the 500 ceiling. Cap all seven slots (including the
+     * unused O3DS adapter-boost slots) so a charger plug-in cannot pick a higher
+     * luminance level than the configured 450 default. */
+    for (unsigned i = 0; i < 7; i++) {
+        if (s_blPwmData.luminanceLevels[i] > POLARI_ROSALINA_BRIGHTNESS_TRUE_MAX)
+            s_blPwmData.luminanceLevels[i] = POLARI_ROSALINA_BRIGHTNESS_TRUE_MAX;
+        if (s_blPwmData.luminanceLevelsBot[i] > POLARI_ROSALINA_BRIGHTNESS_TRUE_MAX)
+            s_blPwmData.luminanceLevelsBot[i] = POLARI_ROSALINA_BRIGHTNESS_TRUE_MAX;
+    }
+
     polari_pwm_sync_row(s_blPwmData.luminanceLevels);
     polari_pwm_sync_row(s_blPwmData.luminanceLevelsBot);
 }
@@ -228,13 +239,18 @@ u32 getMaxLuminancePreset(bool top)
     return top ? s_blPwmData.luminanceLevels[6] : s_blPwmData.luminanceLevelsBot[6];
 }
 
+static inline bool polari_is3d_enabled(void)
+{
+    return (REG32(0x10202000 + 0x000) & 1) != 0;
+}
+
 u32 getCurrentLuminance(bool top)
 {
     u32 regbase = top ? 0x10202200 : 0x10202A00;
 
     readCalibration();
 
-    bool is3d = (REG32(0x10202000 + 0x000) & 1) != 0;
+    bool is3d = polari_is3d_enabled();
     const float *coeffs = s_blPwmData.coeffs[top ? (is3d ? 2 : 1) : 0];
     u32 brightness = REG32(regbase + 0x40);
     float ratio = getPwmRatio(s_blPwmData.brightnessMax, REG32(regbase + 0x44));
@@ -256,16 +272,72 @@ void setBrightnessAlt(u32 lumTop, u32 lumBot)
 {
     u32 regbaseTop = 0x10202200;
     u32 regbaseBot = 0x10202A00; 
-    u32 offset = 0x40; // https://www.3dbrew.org/wiki/LCD_Registers — bits 9-0 PWM
-    const float *coeffsTop = s_blPwmData.coeffs[1];
+    u32 offset = 0x40; // https://www.3dbrew.org/wiki/LCD_Registers - bits 9-0 PWM
+    const float *coeffsTop = s_blPwmData.coeffs[polari_is3d_enabled() ? 2 : 1];
     const float *coeffsBot = s_blPwmData.coeffs[0];
     float ratioTop = getPwmRatio(s_blPwmData.brightnessMax, REG32(regbaseTop + 0x44));
     float ratioBot = getPwmRatio(s_blPwmData.brightnessMax, REG32(regbaseBot + 0x44));
-    u32 valTop = luminanceToBrightness(lumTop, coeffsTop, 0, ratioTop) & 0x3FFu;
-    u32 valBot = luminanceToBrightness(lumBot, coeffsBot, 0, ratioBot) & 0x3FFu;
+    u32 valTop = luminanceToBrightness(lumTop, coeffsTop, 0, ratioTop);
+    u32 valBot = luminanceToBrightness(lumBot, coeffsBot, 0, ratioBot);
+
+    /* The 3D top curve reaches the 10-bit PWM limit before a 450 target. Clamp
+     * rather than masking (which would wrap to a very dim duty). */
+    if (valTop > 0x3FFu) valTop = 0x3FFu;
+    if (valBot > 0x3FFu) valBot = 0x3FFu;
 
     REG32(regbaseTop + offset) = (REG32(regbaseTop + offset) & ~0x3FFu) | valTop;
     REG32(regbaseBot + offset) = (REG32(regbaseBot + offset) & ~0x3FFu) | valBot;
+}
+
+/*
+ * On Old 3DS the top panel uses a separate backlight curve while the parallax
+ * barrier is on (HWCAL 0x00050002 coeffs[2]). Because separate top/bottom
+ * brightness is written here directly, GSP's own 2D/3D switch leaves the top
+ * PWM at its previous 2D value, which looks much dimmer in 3D. Track the
+ * barrier bit and restore the previous luminance pair for ~0.5 s after each
+ * change, using the 3D coefficient to calculate the top PWM.
+ */
+static bool s_3dGuardReady = false;
+static bool s_3dGuardIs3d = false;
+static u32 s_3dGuardTop = 0, s_3dGuardBot = 0;
+static unsigned s_3dGuardTicks = 0;
+
+void polari_brightness_3d_reset(void)
+{
+    s_3dGuardReady = false;
+    s_3dGuardTicks = 0;
+}
+
+void polari_brightness_3d_tick(void)
+{
+    bool is3d = polari_is3d_enabled();
+
+    if (!s_3dGuardReady) {
+        s_3dGuardReady = true;
+        s_3dGuardIs3d = is3d;
+        s_3dGuardTop = getCurrentLuminance(true);
+        s_3dGuardBot = getCurrentLuminance(false);
+        return;
+    }
+
+    if (is3d != s_3dGuardIs3d) {
+        s_3dGuardIs3d = is3d;
+        s_3dGuardTicks = 10;
+    }
+
+    if (s_3dGuardTicks > 0) {
+        s_3dGuardTicks--;
+        setBrightnessAlt(s_3dGuardTop, s_3dGuardBot);
+        return;
+    }
+
+    /* While 3D is on, keep the pre-3D target: the 3D curve may saturate below
+     * it (450 > top 3D PWM max). Switching 3D off must return to the old 2D
+     * level, not to the saturated 3D readback. */
+    if (!s_3dGuardIs3d) {
+        s_3dGuardTop = getCurrentLuminance(true);
+        s_3dGuardBot = getCurrentLuminance(false);
+    }
 }
 
 static bool polari_lum_preset_tables_equal(void)
@@ -290,7 +362,7 @@ static u32 polari_luminance_from_top_pwm_linear(void)
 
 /*
  * Map OS top luminance onto the bottom preset row and apply via MMIO.
- * Do NOT call gspLcdInit/GSPLCD_SetBrightnessRaw here — that has bricked early boot.
+ * Do NOT call gspLcdInit/GSPLCD_SetBrightnessRaw here - that has bricked early boot.
  * "Change screen brightness" still uses GSP and is the authoritative sync when opened.
  */
 void polari_apply_startup_luminance_split(void)
@@ -322,7 +394,7 @@ void polari_apply_startup_luminance_split(void)
         best = 0;
         for (i = 0; i < 5; i++) {
             t = getCurrentLuminance(true);
-            /* Max top luminance — OS brightness follows the top curve; requiring t==b
+            /* Max top luminance - OS brightness follows the top curve; requiring t==b
              * breaks once top/bottom PWM differ (different polynomials), leaving best=0
              * or a stale low pair and mapping the bottom to ~min..mid instead of max. */
             if (t > best)
@@ -376,6 +448,7 @@ void Luminance_RecalibrateBrightnessDefaults(void)
 
     luminance_load_pwm_data();
     s_pwmCalibCacheValid = true;
+    BlPwmData savedTable = s_blPwmData;
 
     do
     {
@@ -418,7 +491,11 @@ void Luminance_RecalibrateBrightnessDefaults(void)
         }
         
         if (pressed & KEY_B)
+        {
+            // B leaves the screen without saving: discard any live edits too.
+            s_blPwmData = savedTable;
             break;
+        }
 
         if(pressed & KEY_START)
         {
@@ -478,7 +555,7 @@ void Luminance_RecalibrateBrightnessDefaults(void)
 
         posY = Draw_DrawFormattedString(
             10, posY, COLOR_WHITE,
-            "Other screen — L1:%u L5:%u Max:%u\n",
+            "Other screen - L1:%u L5:%u Max:%u\n",
             (unsigned)(editTop ? s_blPwmData.luminanceLevelsBot[0] : s_blPwmData.luminanceLevels[0]),
             (unsigned)(editTop ? s_blPwmData.luminanceLevelsBot[4] : s_blPwmData.luminanceLevels[4]),
             (unsigned)(editTop ? s_blPwmData.luminanceLevelsBot[6] : s_blPwmData.luminanceLevels[6])) + SPACING_Y;
@@ -490,7 +567,7 @@ void Luminance_RecalibrateBrightnessDefaults(void)
         posY = Draw_DrawString(10, posY, COLOR_WHITE, " Higher presets auto-raise Boost/Max rows.") + SPACING_Y;
         posY = Draw_DrawString(10, posY, COLOR_WHITE, " Press START to save (CFG top + /luma/polari_bot_lum.bin).") + SPACING_Y;
         posY = Draw_DrawString(10, posY, COLOR_WHITE, " Reboot may be required to see applied changes.") + SPACING_Y;
-        posY = Draw_DrawString(10, posY, COLOR_WHITE, " Press B to exit.");
+        posY = Draw_DrawString(10, posY, COLOR_WHITE, " Press B to exit without saving.");
 
         Draw_FlushFramebuffer();
         Draw_Unlock();

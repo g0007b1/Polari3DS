@@ -30,9 +30,11 @@
 #include <3ds/types.h>
 #include "utils.h"
 
-/* Raw luminance cap (Rosalina "Change screen brightness" + recalibration). Match stock Polari extended max if unset. */
+/* Raw luminance cap (Rosalina "Change screen brightness" + recalibration).
+ * 450 is the safe default for this console; the old 500 ceiling is still
+ * available as a compile-time override. */
 #ifndef POLARI_ROSALINA_BRIGHTNESS_TRUE_MAX
-#define POLARI_ROSALINA_BRIGHTNESS_TRUE_MAX 500
+#define POLARI_ROSALINA_BRIGHTNESS_TRUE_MAX 450
 #endif
 
 u32 getMinLuminancePreset(bool top);
@@ -41,3 +43,5 @@ u32 getCurrentLuminance(bool top);
 void setBrightnessAlt(u32 lumTop, u32 lumBot);
 void polari_apply_startup_luminance_split(void);
 void Luminance_RecalibrateBrightnessDefaults(void);
+void polari_brightness_3d_tick(void);
+void polari_brightness_3d_reset(void);

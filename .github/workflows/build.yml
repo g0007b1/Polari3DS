@@ -3,69 +3,91 @@ name: CI
 on:
   push:
     paths-ignore:
+      - '**.md'
       - '.github/ISSUE_TEMPLATE/**'
-      - '.github/*'
-      - 'LICENSE.txt'
-      - 'README.md'
+      - 'LICENSE*'
+      - 'img/**'
   pull_request:
     paths-ignore:
+      - '**.md'
       - '.github/ISSUE_TEMPLATE/**'
-      - '.github/*'
-      - 'LICENSE.txt'
-      - 'README.md'
+      - 'LICENSE*'
+      - 'img/**'
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
+    name: Build boot.firm
     runs-on: ubuntu-latest
-    # Official image: 3ds-dev + libctru baked in at image build (no runtime pacman sync).
-    # pablomk7/luma3dsbuildtools is older; dkp-pacman -Syu in CI often gets HTTP 403 from pkg.devkitpro.org.
+    timeout-minutes: 30
+    # Official image: 3ds-dev + libctru are baked in.
     container: devkitpro/devkitarm:latest
     steps:
-    - uses: actions/checkout@v4
-      with:
-        fetch-depth: 0
-    # Luma3DS workflow used a hardcoded path; forks live under /__w/<owner>/<repo>
-    - name: safedir
-      run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
-    # devkitarm image installs 3ds-dev but not general-tools; makerom lives in general-tools.
-    # Project_CTR ubuntu zip v0.19+ is built against GLIBC_2.38 (Ubuntu 24); this image is
-    # Debian Bookworm (~2.36) — use v0.18.4, or general-tools from devkitPro (same libc as image).
-    # firmtool (Python, top-level boot.firm) is not on PATH in the image — pip install from TuxSH/firmtool (v1.1+ per Makefile).
-    - name: Build
-      shell: bash
-      run: |
-        set -euo pipefail
-        export DEVKITPRO=/opt/devkitpro
-        export DEVKITARM="$DEVKITPRO/devkitARM"
-        export PATH="$DEVKITPRO/tools/bin:$DEVKITARM/bin:/usr/local/bin:$PATH"
-        if ! command -v makerom >/dev/null 2>&1; then
-          echo "Trying devkitPro general-tools (makerom matched to this image libc)..."
-          dkp-pacman -S --needed --noconfirm general-tools 2>/dev/null || true
-        fi
-        if ! command -v makerom >/dev/null 2>&1; then
-          echo "Installing makerom v0.18.4 from Project_CTR (v0.19+ ubuntu build needs GLIBC_2.38; image is Bookworm ~2.36)."
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      # actions/checkout runs inside the container; avoid "dubious ownership" from git.
+      - name: Configure git safe directory
+        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+
+      - name: Install build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITARM="$DEVKITPRO/devkitARM"
+          export PATH="$DEVKITPRO/tools/bin:$DEVKITARM/bin:/usr/local/bin:$PATH"
+
+          # devkitPro's general-tools package does not currently install makerom in
+          # the devkitARM image. Use the Project_CTR release matching the image's
+          # glibc (bookworm, 2.36); 0.19+ currently needs glibc 2.38.
           curl -fsSL -o /tmp/makerom.zip \
             "https://github.com/3DSGuy/Project_CTR/releases/download/makerom-v0.18.4/makerom-v0.18.4-ubuntu_x86_64.zip"
           unzip -oq /tmp/makerom.zip -d /tmp/makerom-extract
-          f="$(find /tmp/makerom-extract -type f -name makerom | head -1)"
-          if [ -z "$f" ] || [ ! -f "$f" ]; then
-            echo "Could not locate makerom binary in zip"; find /tmp/makerom-extract -type f; exit 1
+          makerom_bin="$(find /tmp/makerom-extract -type f -name makerom -print -quit)"
+          if [ -z "$makerom_bin" ]; then
+            echo "Could not locate makerom in release archive" >&2
+            exit 1
           fi
-          install -m755 "$f" /usr/local/bin/makerom
-        fi
-        command -v makerom
-        if ! command -v firmtool >/dev/null 2>&1; then
+          install -m755 "$makerom_bin" /usr/local/bin/makerom
+
           if ! python3 -m pip --version >/dev/null 2>&1; then
             apt-get update -qq
             apt-get install -y -qq python3-pip
           fi
           python3 -m pip install --break-system-packages --no-cache-dir \
             "git+https://github.com/TuxSH/firmtool.git@v1.4"
-        fi
-        command -v firmtool
-        make -j$(nproc --all)
-    - uses: actions/upload-artifact@v4
-      with:
-        name: Polari3DS-nightly
-        path: boot.firm
+
+          command -v makerom
+          command -v firmtool
+
+      - name: Build boot.firm
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEVKITPRO=/opt/devkitpro
+          export DEVKITARM="$DEVKITPRO/devkitARM"
+          export PATH="$DEVKITPRO/tools/bin:$DEVKITARM/bin:/usr/local/bin:$PATH"
+          make -j"$(nproc --all)"
+          test -s boot.firm
+          sha256sum boot.firm > boot.firm.sha256
+          cat boot.firm.sha256
+
+      - name: Upload boot.firm artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: Polari3DS-nightly
+          path: |
+            boot.firm
+            boot.firm.sha256
+          if-no-files-found: error
+          retention-days: 30

@@ -1,15 +1,82 @@
-# Polari3DS (this fork)
+# Polari3DS — раздельная яркость экранов 3DS
 
-My fork of **[Polari3DS](https://github.com/Alexyo21/Polari3DS)** with additional features:
+Форк [Polari3DS](https://github.com/Alexyo21/Polari3DS) (который сам основан на
+[Luma3DS](https://github.com/LumaTeam/Luma3DS)), обновлённый до ядра **Luma3DS v13.5**.
 
-- **Extended raw luminance ceiling** — configurable cap via `POLARI_ROSALINA_BRIGHTNESS_TRUE_MAX` in Rosalina (`include/luminance.h`).
-- **Separate top / bottom brightness tables** — bottom presets persist in `/luma/polari_bot_lum.bin` (CFG block `0x50002` is too small for both rows).
-- **Permanent brightness recalibration** — edit per-screen preset rows; START saves CFG (top) + SD file (bottom).
-- **Startup split mapping** — after boot, maps the current global brightness to the bottom curve via MMIO (`setBrightnessAlt`) so the lower screen can follow its own min/max without unsafe `gspLcdInit` during early init; SD load is retried so the bottom file is not missed if the filesystem is not ready on the first read.
+Главная особенность форка — независимая регулировка яркости верхнего и нижнего
+экранов, в том числе выше штатного предела. Например, это помогает, если верхний
+экран после замены или из-за износа светит заметно тусклее нижнего.
 
-Upstream Polari3DS already bundles many Rosalina extras (streaming, shortcuts, volume, etc.); see the [official Polari3DS repository](https://github.com/Alexyo21/Polari3DS) for the full upstream list and builds.
+## Возможности яркости
 
-Краткая история:
-Купил б/у nintendo 3ds xl, у которого на верхнем экране яркость сильно занижена (скорее всего из за замены, либо из за старости), и ни одна из прошивок не давала повысить яркость экранов свыше предела, тем более отдельно нижнего отдельно верхнего. Данная прошивка позволяет повышать мощность на каждый из экранов отдельно сверх максимума (500 единиц вместо 170). Настройки сохраняются с перезагрузкой, и работает на уровне железа, позволяя запускать ds игры также с повышенной яркостью. Минусы - быстрее разряжается батарейка. Надеюсь этот форк поможет кому нибудь также с проблемой яркости экранов.
+- **Change screen brightness** — значение для каждого экрана отдельно:
+  `X` + крестовина меняет верхний экран, `A` + крестовина — нижний,
+  без модификатора меняются оба. `L`/`R` временно разрешают выйти за обычный
+  минимум, а `Y` переключает подсветку экранов.
+- **Permanent brightness recalibration** — редактирование пяти основных
+  пресетов для каждого экрана; Boost/Max подтягиваются автоматически
+  (`X` переключает верхний/нижний экран, `START` сохраняет,
+  `B` выходит без сохранения).
+- Верхняя таблица яркости хранится в штатном блоке CFG, нижняя — в
+  `/luma/polari_bot_lum.bin`.
+- При старте текущая общая яркость системы преобразуется в отдельную кривую
+  нижнего экрана, чтобы его диапазон не терялся после перезагрузки.
+- При включении 3D на Old 3DS верхний экран использует отдельную кривую
+  подсветки; Rosalina сохраняет прежнюю пару яркостей при переключении 2D/3D
+  и пересчитывает верхнюю подсветку по 3D-коэффициентам, чтобы яркость не
+  падала. Предел по умолчанию — 450; скрытые ступени adapter boost на Old 3DS
+  также ограничиваются этим значением, поэтому зарядка не должна менять
+  выставленную яркость.
+- Предел яркости задаётся `POLARI_ROSALINA_BRIGHTNESS_TRUE_MAX` в
+  `sysmodules/rosalina/include/luminance.h` (по умолчанию 450).
 
-P.S. Также настроил сборку через github actions, можно форкать проект, вносить изменения и билд будет сразу выдавать boot.firm который нужно просто заменить в корне sd карты с прошивкой. Не нужно заморачиваться с билдом изменений вручную.
+**Осторожно:** повышенная яркость увеличивает расход батареи и нагрев.
+Не поднимайте значения, если в этом нет необходимости, и проверяйте результат
+постепенно. Значения ниже обычного минимума могут давать артефакты.
+
+## Совместимость и обновление
+
+- Ядро, системные модули, Rosalina и загрузчик синхронизированы с Luma3DS v13.5.
+- Сохранены возможности Polari3DS: Extra Config (rehid, отключение подсветки,
+  Wi-Fi в режиме сна и др.), быстрые переключатели и правки интерфейса.
+- Основной конфиг форка остаётся `/luma/lumae.ini`; его формат поднят до 5.9,
+  чтобы применить новые поля Luma3DS. Старый `lumae.ini` будет пересоздан один
+  раз при первом запуске (яркостные таблицы в CFG и `polari_bot_lum.bin`
+  сохраняются).
+- Из интерфейса убраны не-ASCII символы (тире), которые не отображались
+  встроенным шрифтом.
+- Перенесены новые возможности Luma3DS 13.5: раздельные gamma/contrast по
+  каналам R/G/B, настройки яркости LED/громкости в MCU, температура в °C/°F,
+  возврат в HOME Menu и другие.
+
+## Установка
+
+1. Возьмите `boot.firm` из свежего артефакта сборки (или соберите его сами).
+2. Скопируйте `boot.firm` в корень SD-карты, заменив существующий файл.
+3. Перезагрузите консоль.
+
+Перед заменой прошивки рекомендуется сделать резервную копию SD-карты и NAND.
+
+## Сборка
+
+### GitHub Actions
+
+Workflow `CI` в `.github/workflows/build.yml` собирает прошивку и публикует
+`boot.firm` как артефакт `Polari3DS-nightly`. Сборка запускается на push и
+pull request, а также вручную через **Actions → CI → Run workflow**.
+
+### Локально
+
+Нужны devkitARM, devkitPro `3ds-dev`, `makerom`, `firmtool` и Python 3.
+В корне репозитория:
+
+```sh
+make -j"$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
+```
+
+Готовый файл — `boot.firm` в корне репозитория.
+
+## Лицензия
+
+Исходный код распространяется по GPLv3; см. [LICENSE.txt](LICENSE.txt).
+Luma3DS и Polari3DS — проекты их авторов и участников.
