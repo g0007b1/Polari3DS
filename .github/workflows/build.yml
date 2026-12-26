@@ -83,7 +83,7 @@ jobs:
           cat boot.firm.sha256
 
       - name: Upload boot.firm artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: Polari3DS-nightly
           path: |
