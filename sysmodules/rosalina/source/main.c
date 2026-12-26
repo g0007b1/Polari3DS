@@ -53,7 +53,6 @@
 #include "shell.h"
 #include "task_runner.h"
 #include "plugin.h"
-#include "volume.h"
 #include "config_template_ini.h"
 #include "configExtra_ini.h"
 
@@ -358,8 +357,9 @@ int main(void)
 
     Draw_Init();
     Cheat_SeedRng(svcGetSystemTick());
+    LumaConfig_LoadMcuConfig();
     ScreenFiltersMenu_LoadConfig();
-    LoadConfig();
+    MiscellaneousMenu_UpdateTemperatureUnitEntry();
 
     MyThread *menuThread = menuCreateThread();
     MyThread *taskRunnerThread = taskRunnerCreateThread();

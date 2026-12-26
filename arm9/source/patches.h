@@ -76,3 +76,4 @@ u32 patchNandInit(u8 *pos, u32 size);
 u32 patchCidInit(u8 *pos, u32 size);
 u32 nandTypoFix(u8 *pos, u32 size);
 u32 patchProtoNandSignatureCheck(u8 *pos, u32 size);
+u32 patchProtoUnitinfo1200(u8 *pos, u32 size, u8 *arm9Section, u32 arm9SectionSize);

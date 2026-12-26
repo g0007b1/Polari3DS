@@ -81,6 +81,7 @@ Menu miscellaneousMenu = {
         { "Update time and date via NTP", METHOD, .method = &MiscellaneousMenu_UpdateTimeDateNtp },
         { "Nullify user time offset", METHOD, .method = &MiscellaneousMenu_NullifyUserTimeOffset },
         { "Dump DSP firmware", METHOD, .method = &MiscellaneousMenu_DumpDspFirm },
+        { "Show temperature in Fahrenheit", METHOD, .method = &MiscellaneousMenu_ToggleTemperatureUnit },
        // { "Chainloader", METHOD, .method = &chainloader },
         { "Set Play Coins to 300", METHOD, .method = &MiscellaneousMenu_MaxPlayCoins },
         {},
@@ -88,6 +89,21 @@ Menu miscellaneousMenu = {
 };
 
 int lastNtpTzOffset = 0;
+
+void MiscellaneousMenu_UpdateTemperatureUnitEntry(void)
+{
+    if (lumaMcuConfig.flags & MCUCFG_FLAG_TEMPERATURE_IN_FAHRENHEIT)
+        miscellaneousMenu.items[6].title = "Show temperature in Celsius   ";
+    else
+        miscellaneousMenu.items[6].title = "Show temperature in Fahrenheit";
+}
+
+void MiscellaneousMenu_ToggleTemperatureUnit(void)
+{
+    // Stored in MCU, saved immediately
+    LumaConfig_SetMcuConfigFlags(MCUCFG_FLAG_TEMPERATURE_IN_FAHRENHEIT, lumaMcuConfig.flags ^ MCUCFG_FLAG_TEMPERATURE_IN_FAHRENHEIT);
+    MiscellaneousMenu_UpdateTemperatureUnitEntry();
+}
 
 static inline bool compareTids(u64 tidA, u64 tidB)
 {
@@ -297,7 +313,7 @@ void MiscellaneousMenu_InputRedirection(void)
                         posY,
                         COLOR_WHITE,
                         "This might cause a key press to be repeated in\n"
-                        "Home Menu for no reason.\n\n"
+                        "HOME Menu for no reason.\n\n"
                         "Just pressing ZL/ZR on the console is enough to fix\nthis.\n"
                     );
                 }
@@ -496,7 +512,7 @@ void MiscellaneousMenu_DumpDspFirm(void)
         else
             Draw_DrawFormattedString(
                 10, 30, COLOR_WHITE,
-                "Operation failed (0x%08lx).\n\nMake sure that Home Menu is running and that your\nSD card is inserted.",
+                "Operation failed (0x%08lx).\n\nMake sure that HOME Menu is running and that your\nSD card is inserted.",
                 res
             );
         Draw_FlushFramebuffer();
