@@ -406,6 +406,7 @@ u32 g_blockMenuOpen = 0;
 
 static bool polariStartupLumSplitDone = false;
 static unsigned polariStartupLumSplitWait = 0;
+static unsigned polariBrightnessGuardWait = 0;
 
 void menuThreadMain(void)
 {
@@ -441,6 +442,11 @@ void menuThreadMain(void)
         if (!polariStartupLumSplitDone && ++polariStartupLumSplitWait >= 120) {
             polari_apply_startup_luminance_split();
             polariStartupLumSplitDone = true;
+        }
+
+        if (polariStartupLumSplitDone && ++polariBrightnessGuardWait >= 10) {
+            polariBrightnessGuardWait = 0;
+            polari_brightness_guard_tick();
         }
 
         Cheat_ApplyCheats();

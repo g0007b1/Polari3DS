@@ -192,8 +192,75 @@ static void luminance_load_pwm_data(void)
     }
 
     polari_bot_lum_fallback_if_needed();
+
+    /* Older saves may contain the 500 ceiling. Cap all seven slots (including the
+     * unused O3DS adapter-boost slots) so a charger plug-in cannot pick a higher
+     * luminance level than the configured 450 default. */
+    for (unsigned i = 0; i < 7; i++) {
+        if (s_blPwmData.luminanceLevels[i] > POLARI_ROSALINA_BRIGHTNESS_TRUE_MAX)
+            s_blPwmData.luminanceLevels[i] = POLARI_ROSALINA_BRIGHTNESS_TRUE_MAX;
+        if (s_blPwmData.luminanceLevelsBot[i] > POLARI_ROSALINA_BRIGHTNESS_TRUE_MAX)
+            s_blPwmData.luminanceLevelsBot[i] = POLARI_ROSALINA_BRIGHTNESS_TRUE_MAX;
+    }
+
     polari_pwm_sync_row(s_blPwmData.luminanceLevels);
     polari_pwm_sync_row(s_blPwmData.luminanceLevelsBot);
+}
+
+/*
+ * O3DS firmware reacts to charger plug/unplug by applying its own luminance
+ * level (including the hidden adapter-boost slots). That overrides the
+ * per-screen values set here and can make the bottom screen dimmer. Poll the
+ * MCU flag and restore the luminance pair that was in use before the change.
+ */
+static bool s_guardReady = false;
+static bool s_guardAdapter = false;
+static u32 s_guardTopLevel = 0, s_guardBotLevel = 0;
+static unsigned s_guardReapplyTicks = 0;
+
+void polari_brightness_guard_tick(void)
+{
+    u8 power = 0;
+    bool adapter, backlightsOn;
+
+    if (R_FAILED(mcuHwcInit()))
+        return;
+    Result res = MCUHWC_ReadRegister(0x0F, &power, 1);
+    mcuHwcExit();
+    if (R_FAILED(res))
+        return;
+
+    adapter = (power & (1u << 3)) != 0; // AdapterState
+    backlightsOn = (power & ((1u << 5) | (1u << 6))) == ((1u << 5) | (1u << 6));
+
+    if (!backlightsOn) {
+        s_guardReady = false;
+        s_guardReapplyTicks = 0;
+        return;
+    }
+
+    if (!s_guardReady) {
+        s_guardReady = true;
+        s_guardAdapter = adapter;
+        s_guardTopLevel = REG32(0x10202200 + 0x40);
+        s_guardBotLevel = REG32(0x10202A00 + 0x40);
+        return;
+    }
+
+    if (adapter != s_guardAdapter) {
+        s_guardAdapter = adapter;
+        s_guardReapplyTicks = 6;
+    }
+
+    if (s_guardReapplyTicks > 0) {
+        --s_guardReapplyTicks;
+        REG32(0x10202200 + 0x40) = s_guardTopLevel;
+        REG32(0x10202A00 + 0x40) = s_guardBotLevel;
+        return;
+    }
+
+    s_guardTopLevel = REG32(0x10202200 + 0x40);
+    s_guardBotLevel = REG32(0x10202A00 + 0x40);
 }
 
 static bool s_pwmCalibCacheValid = false;
