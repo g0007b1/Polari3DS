@@ -68,7 +68,6 @@ jobs:
             "git+https://github.com/TuxSH/firmtool.git@v1.4"
 
           command -v makerom
-          makerom -help | head -n 2
           command -v firmtool
 
       - name: Build boot.firm
