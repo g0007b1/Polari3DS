@@ -43,4 +43,5 @@ u32 getCurrentLuminance(bool top);
 void setBrightnessAlt(u32 lumTop, u32 lumBot);
 void polari_apply_startup_luminance_split(void);
 void Luminance_RecalibrateBrightnessDefaults(void);
-void polari_brightness_guard_tick(void);
+void polari_brightness_3d_tick(void);
+void polari_brightness_3d_reset(void);

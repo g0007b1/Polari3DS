@@ -406,7 +406,6 @@ u32 g_blockMenuOpen = 0;
 
 static bool polariStartupLumSplitDone = false;
 static unsigned polariStartupLumSplitWait = 0;
-static unsigned polariBrightnessGuardWait = 0;
 
 void menuThreadMain(void)
 {
@@ -444,10 +443,8 @@ void menuThreadMain(void)
             polariStartupLumSplitDone = true;
         }
 
-        if (polariStartupLumSplitDone && ++polariBrightnessGuardWait >= 10) {
-            polariBrightnessGuardWait = 0;
-            polari_brightness_guard_tick();
-        }
+        if (polariStartupLumSplitDone)
+            polari_brightness_3d_tick();
 
         Cheat_ApplyCheats();
 
@@ -458,6 +455,7 @@ void menuThreadMain(void)
             QuickSwitchers_UpdateStatuses();
             SysConfigMenu_UpdateRehidFolderStatus();
             ConfigExtra_UpdateAllMenuItems();
+            polari_brightness_3d_reset();
             openRosalina();
         }
         
