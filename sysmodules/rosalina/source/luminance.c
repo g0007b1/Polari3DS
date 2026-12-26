@@ -277,8 +277,13 @@ void setBrightnessAlt(u32 lumTop, u32 lumBot)
     const float *coeffsBot = s_blPwmData.coeffs[0];
     float ratioTop = getPwmRatio(s_blPwmData.brightnessMax, REG32(regbaseTop + 0x44));
     float ratioBot = getPwmRatio(s_blPwmData.brightnessMax, REG32(regbaseBot + 0x44));
-    u32 valTop = luminanceToBrightness(lumTop, coeffsTop, 0, ratioTop) & 0x3FFu;
-    u32 valBot = luminanceToBrightness(lumBot, coeffsBot, 0, ratioBot) & 0x3FFu;
+    u32 valTop = luminanceToBrightness(lumTop, coeffsTop, 0, ratioTop);
+    u32 valBot = luminanceToBrightness(lumBot, coeffsBot, 0, ratioBot);
+
+    /* The 3D top curve reaches the 10-bit PWM limit before a 450 target. Clamp
+     * rather than masking (which would wrap to a very dim duty). */
+    if (valTop > 0x3FFu) valTop = 0x3FFu;
+    if (valBot > 0x3FFu) valBot = 0x3FFu;
 
     REG32(regbaseTop + offset) = (REG32(regbaseTop + offset) & ~0x3FFu) | valTop;
     REG32(regbaseBot + offset) = (REG32(regbaseBot + offset) & ~0x3FFu) | valBot;
@@ -326,8 +331,13 @@ void polari_brightness_3d_tick(void)
         return;
     }
 
-    s_3dGuardTop = getCurrentLuminance(true);
-    s_3dGuardBot = getCurrentLuminance(false);
+    /* While 3D is on, keep the pre-3D target: the 3D curve may saturate below
+     * it (450 > top 3D PWM max). Switching 3D off must return to the old 2D
+     * level, not to the saturated 3D readback. */
+    if (!s_3dGuardIs3d) {
+        s_3dGuardTop = getCurrentLuminance(true);
+        s_3dGuardBot = getCurrentLuminance(false);
+    }
 }
 
 static bool polari_lum_preset_tables_equal(void)
